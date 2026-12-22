@@ -1,0 +1,23 @@
+#!/bin/bash
+# Stop a commit that would publish a key, a home folder path or a private word.
+set -uo pipefail
+cd "$(git rev-parse --show-toplevel)" || exit 1
+added="$(git diff --cached --no-color -U0 | grep -E '^\+' | grep -vE '^\+\+\+ ')"
+failed=0
+
+block() {  # name, matching lines
+  [ -n "$2" ] || return 0
+  echo "Blocked: $1"
+  echo "$2" | cut -c1-120 | sed 's/^/  /'
+  failed=1
+}
+
+block "looks like a key" "$(echo "$added" | grep -E 'sk-[A-Za-z0-9_-]{16,}|AIza[A-Za-z0-9_-]{30,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|AKIA[0-9A-Z]{16}|xox[abprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY')"
+block "home folder path" "$(echo "$added" | grep -E '/(Users|home)/[A-Za-z0-9._-]+/')"
+if [ -s .private-words ]; then
+  block "word from .private-words" "$(echo "$added" | grep -iF -f <(grep -v '^[[:space:]]*$' .private-words))"
+fi
+if command -v gitleaks >/dev/null; then
+  gitleaks git --staged --no-banner --redact || failed=1
+fi
+exit $failed
